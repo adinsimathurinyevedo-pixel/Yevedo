@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yévèdo finances agenda</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#1f4fbf">
+<style>
+:root{color-scheme:light;--bg:#f3f6fb;--card:#fff;--ink:#14213d;--mute:#56617a;--line:#d8deea;--main:#1f4fbf;--on:#fff;--warn:#a85b00;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101827;--card:#192338;--ink:#eef2fb;--mute:#aab4cc;--line:#2e3b57;--main:#8db0ff;--on:#0d1730;--warn:#ffb45c;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:520px;padding:14px 14px 90px;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+h1{font-size:1.3rem}h2{font-size:1.05rem;margin-top:22px}
+input,select,button{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);width:100%}
+button{background:var(--main);color:var(--on);font-weight:600;border:0}
+form{display:grid;gap:8px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.row button,.tabs button{width:auto;background:none;color:var(--main);padding:6px}
+small{color:var(--mute);display:block}
+.big{font-size:2rem;font-weight:700}
+progress{width:100%;height:10px;accent-color:var(--main)}
+.warn,.bad{color:var(--bad);font-weight:700}
+.tabs{display:flex;gap:6px}.tabs .on{text-decoration:underline}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+nav button{background:none;color:var(--mute);border-radius:0;padding:16px 4px}
+nav .on{color:var(--main)}
+#lock{position:fixed;inset:0;z-index:9;overflow:auto;padding:40px 20px;background:var(--bg)}#lock>*{max-width:360px;margin-inline:auto}nav button{font-size:.8rem;padding-inline:1px}
+</style>
+</head>
+<body>
+<header><strong>Yévèdo finances agenda</strong></header>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const KEY='mfa1', DEP=['Alimentation','Transport','Logement','Santé','Études','Communication','Famille','Loisirs','Autre'], REV=['Salaire','Activité','Aide reçue','Autre'];
+let db={tx:[],bud:{},ev:[]}, saved=true;
+try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){saved=false}
+let tab='Accueil', type='Dépense', view='Jour';
+const iso=d=>new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+let day=iso(new Date());
+const fr=s=>s.split('-').reverse().join('/');
+const money=n=>Math.round(n).toLocaleString('fr-FR')+' FCFA';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const opts=a=>a.map(x=>`<option>${x}</option>`).join('');
+const sum=a=>a.reduce((s,t)=>s+t.m,0);
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db));saved=true}catch(e){saved=false}render()}
+function week(s){const d=new Date(s+'T12:00');d.setDate(d.getDate()-(d.getDay()+6)%7);const a=iso(d);d.setDate(d.getDate()+6);return[a,iso(d)]}
+function alerts(){const m=iso(new Date()).slice(0,7);return DEP.filter(c=>db.bud[c]).map(c=>{const u=sum(db.tx.filter(t=>t.t=='Dépense'&&t.c==c&&t.d.startsWith(m))),p=u/db.bud[c]*100;return{c,u,p,k:p>=100?'bad':p>=80?'warn':''}})}
+const txRow=t=>`<div class="row"><div>${esc(t.c)}<small>${fr(t.d)}, ${t.p}${t.n?', '+esc(t.n):''}</small></div><div>${t.t=='Revenu'?'+':'−'} ${money(t.m)}<button data-del="tx:${t.id}" aria-label="Supprimer">✕</button></div></div>`;
+const evRow=e=>`<div class="row"><div>${e.f?'<s>':''}${esc(e.n)}${e.f?'</s>':''}<small>${fr(e.d)} ${e.h}, ${e.k}, priorité ${e.pr.toLowerCase()}</small></div><div>${e.k=='Tâche'?`<button data-done="${e.id}">${e.f?'Rouvrir':'Terminer'}</button>`:''}<button data-del="ev:${e.id}" aria-label="Supprimer">✕</button></div></div>`;
+const sorted=a=>[...a].sort((x,y)=>(x.d+x.h).localeCompare(y.d+y.h));
+function render(){
+const now=iso(new Date()), m=now.slice(0,7), month=db.tx.filter(t=>t.d.startsWith(m));
+let h=saved?'':'<p class="bad">Enregistrement impossible sur ce navigateur : vos données seront perdues à la fermeture.</p>';
+h+=`<h1>${tab}</h1>`;
+if(tab=='Accueil'){
+const bal=sum(db.tx.filter(t=>t.t=='Revenu'))-sum(db.tx.filter(t=>t.t=='Dépense'));
+h+=`<small>Solde</small><div class="big">${money(bal)}</div><p>Revenus du mois : ${money(sum(month.filter(t=>t.t=='Revenu')))}<br>Dépenses du mois : ${money(sum(month.filter(t=>t.t=='Dépense')))}</p>`;
+h+=alerts().filter(a=>a.k).map(a=>`<p class="${a.k}">${a.c} : ${Math.round(a.p)} % du budget utilisé</p>`).join('');
+const due=sorted(db.ev.filter(e=>!e.f&&(e.d==now||(e.k=='Tâche'&&e.d<now))));
+h+='<h2>À faire aujourd’hui ou en retard</h2>'+(due.map(evRow).join('')||'<p>Rien pour le moment.</p>');
+}
+if(tab=='Transactions'){
+h+=`<form id="ft"><select id="t">${opts(['Dépense','Revenu'])}</select><input id="m" type="number" min="1" step="1" inputmode="numeric" placeholder="Montant en FCFA" required><input id="d" type="date" value="${now}" required><select id="c">${opts(type=='Revenu'?REV:DEP)}</select><select id="p">${opts(['Espèces','Mobile Money','Banque'])}</select><input id="n" placeholder="Note (facultatif)"><button>Ajouter</button></form><h2>Historique</h2>`;
+h+=[...db.tx].sort((a,b)=>b.d.localeCompare(a.d)).map(txRow).join('')||'<p>Ajoutez votre première transaction ci-dessus.</p>';
+}
+if(tab=='Budget'){
+h+=`<form id="fb"><select id="c">${opts(DEP)}</select><input id="m" type="number" min="0" step="1" placeholder="Plafond du mois (0 pour retirer)" required><button>Enregistrer le plafond</button></form>`;
+h+=alerts().map(a=>`<h2>${a.c}</h2><progress max="100" value="${Math.min(a.p,100)}"></progress><p class="${a.k}">${money(a.u)} sur ${money(db.bud[a.c])} (${Math.round(a.p)} %)</p>`).join('')||'<p>Fixez un premier plafond.</p>';
+}
+if(tab=='Agenda'){
+const [a,b]=week(day), inView=d=>view=='Jour'?d==day:view=='Semaine'?d>=a&&d<=b:d.slice(0,7)==day.slice(0,7);
+h+=`<div class="tabs">${['Jour','Semaine','Mois'].map(v=>`<button data-view="${v}" class="${v==view?'on':''}">${v}</button>`).join('')}</div><input id="day" type="date" value="${day}" aria-label="Date affichée">`;
+h+=sorted(db.ev.filter(e=>inView(e.d))).map(evRow).join('')||'<p>Rien de prévu sur cette période.</p>';
+const w=db.ev.filter(e=>e.k=='Tâche'&&e.d>=a&&e.d<=b);
+h+=`<h2>Bilan de la semaine du ${fr(a)}</h2><p>Tâches faites : ${w.filter(e=>e.f).length} sur ${w.length}<br>Argent dépensé : ${money(sum(db.tx.filter(t=>t.t=='Dépense'&&t.d>=a&&t.d<=b)))}</p>`;
+h+=`<h2>Ajouter</h2><form id="fe"><select id="k">${opts(['Tâche','Rendez-vous'])}</select><input id="n" placeholder="Titre" required><input id="d" type="date" value="${day}" required><input id="h" type="time" aria-label="Heure"><select id="pr" aria-label="Priorité">${opts(['Normale','Haute','Basse'])}</select><button>Ajouter à l’agenda</button></form>`;
+}
+if(tab=='Réglages')h+='<h2>Sauvegarde</h2><p>Enregistrez une copie et gardez-la en lieu sûr.</p><button id="exp">Sauvegarder mes données</button><p><label>Restaurer une sauvegarde<input id="imp" type="file" accept=".json,application/json"></label></p><h2>Code PIN</h2><p><button id="lockNow">Verrouiller maintenant</button></p><button id="newpin">Changer le code</button>';
+app.innerHTML=h;
+if(window.t&&tab=='Transactions')document.getElementById('t').value=type;
+nav.innerHTML=['Accueil','Transactions','Budget','Agenda','Réglages'].map(x=>`<button data-tab="${x}" class="${x==tab?'on':''}">${x}</button>`).join('');
+}
+const app=document.getElementById('app'), nav=document.getElementById('nav'), val=i=>document.getElementById(i).value;
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset;
+if(s.tab){tab=s.tab;render()}
+if(s.view){view=s.view;render()}
+if(s.done){const x=db.ev.find(v=>v.id==s.done);x.f=!x.f;save()}
+if(s.del){if(b.textContent=='✕'){b.textContent='Confirmer';return}const[l,id]=s.del.split(':');db[l]=db[l].filter(v=>v.id!=id);save()}});
+document.addEventListener('change',e=>{
+if(e.target.id=='t'){type=e.target.value;document.getElementById('c').innerHTML=opts(type=='Revenu'?REV:DEP)}
+if(e.target.id=='day'&&e.target.value){day=e.target.value;render()}});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target.id;
+if(f=='ft')db.tx.push({id:Date.now(),t:val('t'),m:+val('m'),d:val('d'),c:val('c'),p:val('p'),n:val('n')});
+if(f=='fb'){if(+val('m'))db.bud[val('c')]=+val('m');else delete db.bud[val('c')]}
+if(f=='fe'){db.ev.push({id:Date.now(),k:val('k'),n:val('n'),d:val('d'),h:val('h'),pr:val('pr'),f:false});day=val('d')}
+save()});
+render();
+const PK='mfa1pin', getPin=()=>{try{return localStorage.getItem(PK)}catch(e){return null}};
+const lock=document.createElement('div');lock.id='lock';document.body.appendChild(lock);
+const hide=v=>[...document.body.children].forEach(x=>{if(x!==lock&&x.tagName!='SCRIPT')x.inert=v});
+const pinInput=(id,l)=>`<input id="${id}" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="${l}" aria-label="${l}" autocomplete="off" required>`;
+function showLock(){const has=getPin();lock.style.display='block';hide(true);
+lock.innerHTML=`<h1>Yévèdo finances agenda</h1><form id="fl"><p>${has?'Entrez votre code PIN':'Créez un code PIN à 4 chiffres'}</p>${pinInput('p1','Code PIN')}${has?'':pinInput('p2','Confirmez le code')}<button>${has?'Déverrouiller':'Créer le code'}</button><p id="err" class="bad"></p></form>${has?'<button type="button" id="forgot">Code oublié : tout effacer</button>':''}`}
+function unlock(){lock.style.display='none';lock.innerHTML='';hide(false)}
+lock.addEventListener('submit',e=>{e.preventDefault();e.stopPropagation();const a=val('p1'),has=getPin(),err=document.getElementById('err');
+if(has){if(a===has)unlock();else{err.textContent='Code incorrect';document.getElementById('p1').value=''}}
+else if(a!==val('p2'))err.textContent='Les deux codes sont différents';
+else{try{localStorage.setItem(PK,a);unlock()}catch(x){err.textContent='Enregistrement impossible sur ce navigateur'}}});
+document.addEventListener('click',e=>{const id=e.target.id;
+if(id=='forgot'&&confirm('Effacer toutes les données et le code ? Seule une sauvegarde permettra de les retrouver.')){localStorage.removeItem(PK);localStorage.removeItem(KEY);location.reload()}
+if(id=='newpin'){localStorage.removeItem(PK);showLock()}
+if(id=='lockNow')showLock();
+if(id=='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='Yévèdo-sauvegarde-'+iso(new Date())+'.json';a.click()}});
+document.addEventListener('change',e=>{if(e.target.id!='imp'||!e.target.files[0])return;
+e.target.files[0].text().then(s=>{const x=JSON.parse(s);if(!Array.isArray(x.tx)||!Array.isArray(x.ev)||typeof x.bud!='object')throw 0;
+if(confirm('Remplacer les données actuelles par cette sauvegarde ?')){db=x;save()}}).catch(()=>alert('Ce fichier n’est pas une sauvegarde valide.'))});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&getPin())showLock()});
+showLock();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
